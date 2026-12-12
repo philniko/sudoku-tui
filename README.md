@@ -29,7 +29,7 @@ key does after `r`, `f` or `g`). It is hidden when the terminal is too short.
 | `0` `^` `$` | first / first / last column |
 | `gg` `G` `{n}G` | top row / bottom row / row n |
 | `w` `b` | next / previous empty cell |
-| `f{d}` `F{d}` `;` `,` | next / previous cell holding digit d, repeat |
+| `f{d}` `F{d}` `;` `,` | next / previous cell holding digit d, repeat; if d isn't on the board yet, highlights its pencil marks until you move |
 | `r{d}` | set cell to d |
 | `x` | clear cell |
 | `u` `Ctrl-r` | undo / redo |

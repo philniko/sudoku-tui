@@ -96,6 +96,7 @@ std::string App::load(std::string_view source) {
     solution_ = solved.solution;
     unique_ = solved.status == SolveStatus::Unique;
     loaded_ = true;
+    focus_digit_ = 0;
     solved_ = false;
     undo_.clear();
     redo_.clear();
@@ -236,7 +237,7 @@ void App::draw_grid(int y0, int x0, const Layout& layout) {
 void App::draw_cell(int row, int col, int y, int x, const Layout& layout) {
     using namespace theme;
     const Cell& cell = board_.at(row, col);
-    const int selected = loaded_ ? board_.at(row_, col_).value : 0;
+    const int selected = selected_digit();
     const bool cursor = row == row_ && col == col_;
     const bool same = highlight_same_ && selected && cell.value == selected;
     const bool error = !cell.given && board_.conflicts(row, col);
@@ -445,12 +446,22 @@ void App::draw_help(int height, int width) {
 
 void App::handle_key(int key) {
     message_.clear();
+    const int focus_before = focus_digit_;
     switch (mode_) {
         case Mode::Normal: handle_normal(key); break;
         case Mode::Insert:
         case Mode::Pencil: handle_entry(key); break;
         case Mode::Command: handle_command(key); break;
     }
+    // A digit picked by a failed find lasts until the cursor moves.
+    if (focus_digit_ && focus_digit_ == focus_before && (row_ != focus_row_ || col_ != focus_col_))
+        focus_digit_ = 0;
+}
+
+int App::selected_digit() const {
+    if (!loaded_) return 0;
+    if (focus_digit_) return focus_digit_;
+    return board_.at(row_, col_).value;
 }
 
 void App::handle_normal(int key) {
@@ -659,7 +670,16 @@ void App::find_digit(int digit, int dir) {
             return;
         }
     }
-    set_message("no other " + std::to_string(digit) + " on the board", true);
+    const std::string d = std::to_string(digit);
+    if (board_.count(digit) == 0) {
+        // Nowhere to jump, but still show where this digit can go.
+        focus_digit_ = digit;
+        focus_row_ = row_;
+        focus_col_ = col_;
+        set_message("no " + d + " on the board", true);
+    } else {
+        set_message("no other " + d + " on the board", true);
+    }
 }
 
 void App::place(int digit) {
@@ -717,6 +737,7 @@ void App::mutate(F&& change) {
 }
 
 void App::after_change() {
+    focus_digit_ = 0;
     const bool done = board_.complete();
     if (done && !solved_) {
         final_seconds_ = elapsed_seconds();

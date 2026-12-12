@@ -36,6 +36,7 @@ private:
     void draw_info(int y, int x, int width);
     void draw_bottom_line(int height, int width);
     void draw_help(int height, int width);
+    int selected_digit() const;  // digit whose cells and pencil marks are highlighted
 
     void set_option(std::string_view arg);
 
@@ -87,6 +88,11 @@ private:
     int pending_ = 0;  // operator waiting for its argument: r, f, F or g
     int last_find_digit_ = 0;
     int last_find_dir_ = 1;
+    // Digit to highlight instead of the cursor's, set when f/F finds no
+    // copy of it; cleared when the cursor moves or the board changes.
+    int focus_digit_ = 0;
+    int focus_row_ = 0;
+    int focus_col_ = 0;
     std::string cmdline_;
     std::string message_;
     bool message_error_ = false;
