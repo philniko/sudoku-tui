@@ -42,7 +42,9 @@ private:
 
     // Key hints under the grid: (keys, what they do), for the current mode.
     using Hint = std::pair<const char*, const char*>;
-    std::vector<Hint> current_hints() const;
+    static std::vector<Hint> hints_for(Mode mode, int pending);
+    // Most hint lines any mode needs at this width, so the board never moves.
+    static int max_hint_lines(int width);
     static std::vector<std::vector<Hint>> wrap_hints(const std::vector<Hint>& hints, int width);
     void draw_hints(int y, int x, int width, const std::vector<std::vector<Hint>>& lines);
 
@@ -93,6 +95,9 @@ private:
     int focus_digit_ = 0;
     int focus_row_ = 0;
     int focus_col_ = 0;
+    // Highlighted digit while in insert or pencil mode: frozen to what was
+    // highlighted on entering, so moving the cursor doesn't change it.
+    int entry_digit_ = 0;
     std::string cmdline_;
     std::string message_;
     bool message_error_ = false;

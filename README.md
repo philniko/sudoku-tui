@@ -55,7 +55,9 @@ toggles it, and `:set hlsame?` shows it. The cursor cell is always highlighted.
 
 Placing a digit removes it from the pencil marks of the cell's row, column and
 box. Wrong digits that clash with another cell show in red; all cells holding
-the digit under the cursor are highlighted.
+the digit under the cursor are highlighted. In insert and pencil mode the
+highlighted digit stays the one you entered the mode with, however you move,
+until you go back to normal mode.
 
 ## Look
 

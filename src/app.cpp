@@ -160,12 +160,15 @@ void App::draw() {
     } else {
         // Key hints go under the info line, after a blank line when there is
         // room for one, and are left out if they don't fit above the bottom line.
-        const auto hints = wrap_hints(current_hints(), layout->width());
+        // Space is reserved for the tallest hint set of any mode, so switching
+        // modes never shifts the board.
+        const auto hints = wrap_hints(hints_for(mode_, pending_), layout->width());
+        const int reserved = max_hint_lines(layout->width());
         const int block = layout->height() + 1;
-        const int room = height - 1 - block - static_cast<int>(hints.size());
+        const int room = height - 1 - block - reserved;
         const bool show_hints = room >= 0;
         const int gap = room >= 1 ? 1 : 0;
-        const int total = show_hints ? block + gap + static_cast<int>(hints.size()) : block;
+        const int total = show_hints ? block + gap + reserved : block;
 
         const int y0 = std::max(0, (height - 1 - total) / 2);
         const int x0 = (width - layout->width()) / 2;
@@ -367,13 +370,13 @@ void App::set_option(std::string_view arg) {
     set_message(std::string(*flag ? "  " : "no") + name);
 }
 
-std::vector<App::Hint> App::current_hints() const {
-    if (mode_ == Mode::Normal && pending_ == 'r') return {{"1-9", "set cell"}, {"0 x", "clear"}, {"Esc", "cancel"}};
-    if (mode_ == Mode::Normal && (pending_ == 'f' || pending_ == 'F'))
-        return {{"1-9", pending_ == 'f' ? "next cell with digit" : "previous cell with digit"}, {"Esc", "cancel"}};
-    if (mode_ == Mode::Normal && pending_ == 'g') return {{"g", "top row"}, {"Esc", "cancel"}};
+std::vector<App::Hint> App::hints_for(Mode mode, int pending) {
+    if (mode == Mode::Normal && pending == 'r') return {{"1-9", "set cell"}, {"0 x", "clear"}, {"Esc", "cancel"}};
+    if (mode == Mode::Normal && (pending == 'f' || pending == 'F'))
+        return {{"1-9", pending == 'f' ? "next cell with digit" : "previous cell with digit"}, {"Esc", "cancel"}};
+    if (mode == Mode::Normal && pending == 'g') return {{"g", "top row"}, {"Esc", "cancel"}};
 
-    switch (mode_) {
+    switch (mode) {
         case Mode::Insert:
             return {{"1-9", "place"}, {"x", "clear"}, {"hjkl", "move"}, {"Tab", "pencil"}, {"Esc", "normal"}};
         case Mode::Pencil:
@@ -408,6 +411,15 @@ std::vector<std::vector<App::Hint>> App::wrap_hints(const std::vector<Hint>& hin
             used += kHintGap + w;
         }
     }
+    return lines;
+}
+
+int App::max_hint_lines(int width) {
+    int lines = 0;
+    for (Mode m : {Mode::Normal, Mode::Insert, Mode::Pencil, Mode::Command})
+        lines = std::max(lines, static_cast<int>(wrap_hints(hints_for(m, 0), width).size()));
+    for (int pending : {'r', 'f', 'F', 'g'})
+        lines = std::max(lines, static_cast<int>(wrap_hints(hints_for(Mode::Normal, pending), width).size()));
     return lines;
 }
 
@@ -460,6 +472,7 @@ void App::handle_key(int key) {
 
 int App::selected_digit() const {
     if (!loaded_) return 0;
+    if (mode_ == Mode::Insert || mode_ == Mode::Pencil) return entry_digit_;
     if (focus_digit_) return focus_digit_;
     return board_.at(row_, col_).value;
 }
@@ -505,8 +518,11 @@ void App::handle_normal(int key) {
         case 'x': case KEY_DC: erase_cell(); break;
         case 'u': for (int i = 0; i < n; ++i) undo(); break;
         case kCtrlR: for (int i = 0; i < n; ++i) redo(); break;
-        case 'i': mode_ = Mode::Insert; break;
-        case 'p': mode_ = Mode::Pencil; break;
+        case 'i':
+        case 'p':
+            entry_digit_ = selected_digit();
+            mode_ = key == 'i' ? Mode::Insert : Mode::Pencil;
+            break;
         case ':':
             mode_ = Mode::Command;
             cmdline_.clear();
