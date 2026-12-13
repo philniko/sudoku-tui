@@ -10,7 +10,7 @@
 
 namespace sudoku {
 
-enum class Mode { Normal, Insert, Pencil, Command };
+enum class Mode { Insert, Pencil, Command };
 
 class App {
 public:
@@ -49,7 +49,6 @@ private:
     void draw_hints(int y, int x, int width, const std::vector<std::vector<Hint>>& lines);
 
     void handle_key(int key);
-    void handle_normal(int key);
     void handle_pending(int pending, int key);
     void handle_entry(int key);
     void handle_command(int key);
@@ -69,7 +68,6 @@ private:
     void mutate(F&& change);
     void after_change();
 
-    int take_count();  // 0 if no count was typed
     void set_message(std::string text, bool error = false);
     int elapsed_seconds() const;
 
@@ -85,8 +83,8 @@ private:
 
     int row_ = 4;
     int col_ = 4;
-    Mode mode_ = Mode::Normal;
-    std::string count_;
+    Mode mode_ = Mode::Insert;
+    Mode entry_mode_ = Mode::Insert;  // insert or pencil: where : returns to
     int pending_ = 0;  // operator waiting for its argument: r, f, F or g
     int last_find_digit_ = 0;
     int last_find_dir_ = 1;
@@ -95,9 +93,8 @@ private:
     int focus_digit_ = 0;
     int focus_row_ = 0;
     int focus_col_ = 0;
-    // Highlighted digit while in insert or pencil mode: frozen to what was
-    // highlighted on entering, so moving the cursor doesn't change it.
-    int entry_digit_ = 0;
+    // Last highlighted digit: kept while the cursor sits on an empty cell.
+    int last_digit_ = 0;
     std::string cmdline_;
     std::string message_;
     bool message_error_ = false;

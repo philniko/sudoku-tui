@@ -41,25 +41,18 @@ bool is_enter(int key) { return key == '\n' || key == '\r' || key == KEY_ENTER; 
 const char* const kHelp[] = {
     "sudoku - vim keys",
     "",
-    "NORMAL",
-    "  h j k l / arrows   move (takes a count: 3j)",
+    "KEYS",
+    "  1-9                place value (insert) / toggle note (pencil)",
+    "  i p Tab            insert mode / pencil mode / switch",
+    "  x Backspace        clear cell",
+    "  h j k l / arrows   move",
     "  0 ^ $              first / first / last column",
-    "  gg G  {n}G         top row / bottom row / row n",
+    "  gg G               top row / bottom row",
     "  w b                next / previous empty cell",
     "  f{d} F{d}  ; ,     next / previous cell holding digit d, repeat",
-    "  r{d}               set cell to d",
-    "  x                  clear cell",
+    "  r{d}               set cell to d (from pencil mode too)",
     "  u  Ctrl-r          undo / redo",
-    "  i                  insert mode: digits place values",
-    "  p                  pencil mode: digits toggle notes",
     "  :                  command line",
-    "",
-    "INSERT / PENCIL",
-    "  1-9                place value / toggle note",
-    "  x 0 Backspace      clear cell",
-    "  hjkl arrows        move",
-    "  Tab                switch insert <-> pencil",
-    "  Esc                back to normal",
     "",
     "COMMANDS",
     "  :e <puzzle|file>   load a puzzle (81 chars, 0 or . = empty)",
@@ -97,6 +90,7 @@ std::string App::load(std::string_view source) {
     unique_ = solved.status == SolveStatus::Unique;
     loaded_ = true;
     focus_digit_ = 0;
+    last_digit_ = 0;
     solved_ = false;
     undo_.clear();
     redo_.clear();
@@ -332,11 +326,9 @@ void App::draw_bottom_line(int height, int width) {
         mvaddnstr(y, 0, "-- PENCIL --", width);
     }
 
-    // Like vim's showcmd: the count and operator typed so far.
-    std::string pending = count_;
-    if (pending_) pending.push_back(static_cast<char>(pending_));
+    // Like vim's showcmd: the operator waiting for its argument.
     attrset(color(Subtle));
-    if (!pending.empty() && width > 12) mvaddstr(y, width - 12, pending.c_str());
+    if (pending_ && width > 12) mvaddch(y, width - 12, static_cast<chtype>(pending_));
     attrset(color(Text));
 }
 
@@ -371,24 +363,18 @@ void App::set_option(std::string_view arg) {
 }
 
 std::vector<App::Hint> App::hints_for(Mode mode, int pending) {
-    if (mode == Mode::Normal && pending == 'r') return {{"1-9", "set cell"}, {"0 x", "clear"}, {"Esc", "cancel"}};
-    if (mode == Mode::Normal && (pending == 'f' || pending == 'F'))
+    if (mode == Mode::Command)
+        return {{":e", "load puzzle"}, {":check", "mistakes"}, {":fill", "all notes"},
+                {":reset", "clear board"}, {":q", "quit"}, {"Esc", "cancel"}};
+    if (pending == 'r') return {{"1-9", "set cell"}, {"0 x", "clear"}, {"Esc", "cancel"}};
+    if (pending == 'f' || pending == 'F')
         return {{"1-9", pending == 'f' ? "next cell with digit" : "previous cell with digit"}, {"Esc", "cancel"}};
-    if (mode == Mode::Normal && pending == 'g') return {{"g", "top row"}, {"Esc", "cancel"}};
+    if (pending == 'g') return {{"g", "top row"}, {"Esc", "cancel"}};
 
-    switch (mode) {
-        case Mode::Insert:
-            return {{"1-9", "place"}, {"x", "clear"}, {"hjkl", "move"}, {"Tab", "pencil"}, {"Esc", "normal"}};
-        case Mode::Pencil:
-            return {{"1-9", "toggle note"}, {"x", "clear"}, {"hjkl", "move"}, {"Tab", "insert"}, {"Esc", "normal"}};
-        case Mode::Command:
-            return {{":e", "load puzzle"}, {":check", "mistakes"}, {":fill", "all notes"},
-                    {":reset", "clear board"}, {":q", "quit"}, {"Esc", "cancel"}};
-        case Mode::Normal:
-            break;
-    }
-    return {{"hjkl", "move"}, {"w b", "empty cell"}, {"f F", "find digit"}, {"r", "set"}, {"x", "clear"},
-            {"u ^r", "undo/redo"}, {"i", "insert"}, {"p", "pencil"}, {":", "command"}, {"?", "help"}};
+    const bool insert = mode == Mode::Insert;
+    return {{"1-9", insert ? "place" : "toggle note"}, {"x", "clear"}, {"hjkl", "move"}, {"w b", "empty cell"},
+            {"f F", "find digit"}, {"u ^r", "undo/redo"}, insert ? Hint{"p", "pencil"} : Hint{"i", "insert"},
+            {":", "command"}, {"?", "help"}};
 }
 
 namespace {
@@ -416,10 +402,10 @@ std::vector<std::vector<App::Hint>> App::wrap_hints(const std::vector<Hint>& hin
 
 int App::max_hint_lines(int width) {
     int lines = 0;
-    for (Mode m : {Mode::Normal, Mode::Insert, Mode::Pencil, Mode::Command})
+    for (Mode m : {Mode::Insert, Mode::Pencil, Mode::Command})
         lines = std::max(lines, static_cast<int>(wrap_hints(hints_for(m, 0), width).size()));
     for (int pending : {'r', 'f', 'F', 'g'})
-        lines = std::max(lines, static_cast<int>(wrap_hints(hints_for(Mode::Normal, pending), width).size()));
+        lines = std::max(lines, static_cast<int>(wrap_hints(hints_for(Mode::Insert, pending), width).size()));
     return lines;
 }
 
@@ -460,7 +446,6 @@ void App::handle_key(int key) {
     message_.clear();
     const int focus_before = focus_digit_;
     switch (mode_) {
-        case Mode::Normal: handle_normal(key); break;
         case Mode::Insert:
         case Mode::Pencil: handle_entry(key); break;
         case Mode::Command: handle_command(key); break;
@@ -468,72 +453,17 @@ void App::handle_key(int key) {
     // A digit picked by a failed find lasts until the cursor moves.
     if (focus_digit_ && focus_digit_ == focus_before && (row_ != focus_row_ || col_ != focus_col_))
         focus_digit_ = 0;
+    last_digit_ = selected_digit();
 }
 
 int App::selected_digit() const {
     if (!loaded_) return 0;
-    if (mode_ == Mode::Insert || mode_ == Mode::Pencil) return entry_digit_;
     if (focus_digit_) return focus_digit_;
-    return board_.at(row_, col_).value;
-}
-
-void App::handle_normal(int key) {
-    if (pending_) {
-        const int pending = pending_;
-        pending_ = 0;
-        if (key == kEsc)
-            count_.clear();
-        else
-            handle_pending(pending, key);
-        return;
-    }
-
-    if ((key >= '1' && key <= '9') || (key == '0' && !count_.empty())) {
-        if (count_.size() < 3) count_.push_back(static_cast<char>(key));
-        return;
-    }
-    if (key == 'r' || key == 'f' || key == 'F' || key == 'g') {
-        pending_ = key;  // keep count_ for the second key
-        return;
-    }
-
-    const int raw = take_count();
-    const int n = std::max(1, raw);
-    switch (key) {
-        case 'h': case KEY_LEFT: move_cursor(0, -n); break;
-        case 'j': case KEY_DOWN: move_cursor(n, 0); break;
-        case 'k': case KEY_UP: move_cursor(-n, 0); break;
-        case 'l': case KEY_RIGHT: move_cursor(0, n); break;
-        case '0': case '^': case KEY_HOME: col_ = 0; break;
-        case '$': case KEY_END: col_ = 8; break;
-        case 'G': row_ = raw ? std::clamp(raw, 1, 9) - 1 : 8; break;
-        case 'w': for (int i = 0; i < n; ++i) jump_to_empty(1); break;
-        case 'b': for (int i = 0; i < n; ++i) jump_to_empty(-1); break;
-        case ';':
-        case ',':
-            if (last_find_digit_)
-                for (int i = 0; i < n; ++i)
-                    find_digit(last_find_digit_, key == ';' ? last_find_dir_ : -last_find_dir_);
-            break;
-        case 'x': case KEY_DC: erase_cell(); break;
-        case 'u': for (int i = 0; i < n; ++i) undo(); break;
-        case kCtrlR: for (int i = 0; i < n; ++i) redo(); break;
-        case 'i':
-        case 'p':
-            entry_digit_ = selected_digit();
-            mode_ = key == 'i' ? Mode::Insert : Mode::Pencil;
-            break;
-        case ':':
-            mode_ = Mode::Command;
-            cmdline_.clear();
-            break;
-        case '?': show_help_ = true; break;
-        default: break;
-    }
+    if (const int value = board_.at(row_, col_).value) return value;
+    return last_digit_;  // empty cell: keep showing the last digit
 }
 
 void App::handle_pending(int pending, int key) {
-    const int raw = take_count();
     const bool digit = key >= '1' && key <= '9';
     switch (pending) {
         case 'r':
@@ -547,22 +477,20 @@ void App::handle_pending(int pending, int key) {
             if (digit) {
                 last_find_digit_ = key - '0';
                 last_find_dir_ = pending == 'f' ? 1 : -1;
-                for (int i = 0; i < std::max(1, raw); ++i) find_digit(last_find_digit_, last_find_dir_);
+                find_digit(last_find_digit_, last_find_dir_);
             }
             break;
         case 'g':
-            if (key == 'g') row_ = raw ? std::clamp(raw, 1, 9) - 1 : 0;
+            if (key == 'g') row_ = 0;
             break;
     }
 }
 
 void App::handle_entry(int key) {
-    if (key == kEsc) {
-        mode_ = Mode::Normal;
-        return;
-    }
-    if (key == '\t') {
-        mode_ = mode_ == Mode::Insert ? Mode::Pencil : Mode::Insert;
+    if (pending_) {
+        const int pending = pending_;
+        pending_ = 0;
+        if (key != kEsc) handle_pending(pending, key);
         return;
     }
     if (key >= '1' && key <= '9') {
@@ -573,11 +501,32 @@ void App::handle_entry(int key) {
         return;
     }
     switch (key) {
+        case 'r': case 'f': case 'F': case 'g': pending_ = key; break;
         case 'h': case KEY_LEFT: move_cursor(0, -1); break;
         case 'j': case KEY_DOWN: move_cursor(1, 0); break;
         case 'k': case KEY_UP: move_cursor(-1, 0); break;
         case 'l': case KEY_RIGHT: move_cursor(0, 1); break;
-        case '0': case 'x': case KEY_DC: erase_cell(); break;
+        case '0': case '^': case KEY_HOME: col_ = 0; break;
+        case '$': case KEY_END: col_ = 8; break;
+        case 'G': row_ = 8; break;
+        case 'w': jump_to_empty(1); break;
+        case 'b': jump_to_empty(-1); break;
+        case ';':
+        case ',':
+            if (last_find_digit_) find_digit(last_find_digit_, key == ';' ? last_find_dir_ : -last_find_dir_);
+            break;
+        case 'x': case KEY_DC: erase_cell(); break;
+        case 'u': undo(); break;
+        case kCtrlR: redo(); break;
+        case '\t': mode_ = mode_ == Mode::Insert ? Mode::Pencil : Mode::Insert; break;
+        case 'i': mode_ = Mode::Insert; break;
+        case 'p': mode_ = Mode::Pencil; break;
+        case ':':
+            entry_mode_ = mode_;
+            mode_ = Mode::Command;
+            cmdline_.clear();
+            break;
+        case '?': show_help_ = true; break;
         default:
             if (is_backspace(key)) erase_cell();
             break;
@@ -586,7 +535,7 @@ void App::handle_entry(int key) {
 
 void App::handle_command(int key) {
     if (key == kEsc) {
-        mode_ = Mode::Normal;
+        mode_ = entry_mode_;
         cmdline_.clear();
     } else if (is_enter(key)) {
         // A pasted multi-line grid arrives in one burst: if more input is
@@ -601,11 +550,11 @@ void App::handle_command(int key) {
         }
         const std::string line = cmdline_;
         cmdline_.clear();
-        mode_ = Mode::Normal;
+        mode_ = entry_mode_;
         execute(line);
     } else if (is_backspace(key)) {
         if (cmdline_.empty())
-            mode_ = Mode::Normal;
+            mode_ = entry_mode_;
         else
             cmdline_.pop_back();
     } else if (key == kCtrlU) {
@@ -785,12 +734,6 @@ void App::redo() {
 }
 
 // ---------------------------------------------------------------- helpers
-
-int App::take_count() {
-    const int n = count_.empty() ? 0 : std::stoi(count_);
-    count_.clear();
-    return n;
-}
 
 void App::set_message(std::string text, bool error) {
     message_ = std::move(text);

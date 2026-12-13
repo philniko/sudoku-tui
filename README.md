@@ -23,23 +23,24 @@ Inside the app, `:e <puzzle or file>` loads another one.
 A guide under the grid shows the keys for the current mode (and what the next
 key does after `r`, `f` or `g`). It is hidden when the terminal is too short.
 
-| Normal mode | |
+There is no normal mode: you are always in insert or pencil mode, and every
+key works in both. The bottom line shows which one you're in.
+
+| Keys | |
 |---|---|
-| `h j k l`, arrows | move (with counts: `3j`) |
+| `1`-`9` | place a value (insert) / toggle a note (pencil) |
+| `i` `p` `Tab` | insert mode / pencil mode / switch between them |
+| `x` Backspace | clear cell |
+| `h j k l`, arrows | move |
 | `0` `^` `$` | first / first / last column |
-| `gg` `G` `{n}G` | top row / bottom row / row n |
+| `gg` `G` | top row / bottom row |
 | `w` `b` | next / previous empty cell |
 | `f{d}` `F{d}` `;` `,` | next / previous cell holding digit d, repeat; if d isn't on the board yet, highlights its pencil marks until you move |
-| `r{d}` | set cell to d |
-| `x` | clear cell |
+| `r{d}` | set cell to d (handy in pencil mode) |
 | `u` `Ctrl-r` | undo / redo |
-| `i` | insert mode: digits place values |
-| `p` | pencil mode: digits toggle notes |
 | `?` | help |
 
-In insert and pencil mode: `1`-`9` place a value or toggle a note, `x` / `0` /
-Backspace clear, `hjkl` moves, `Tab` switches between the two, `Esc` returns to
-normal mode.
+`Esc` cancels a half-typed `r`, `f` or `g`, and leaves the command line.
 
 | Commands | |
 |---|---|
@@ -55,9 +56,8 @@ toggles it, and `:set hlsame?` shows it. The cursor cell is always highlighted.
 
 Placing a digit removes it from the pencil marks of the cell's row, column and
 box. Wrong digits that clash with another cell show in red; all cells holding
-the digit under the cursor are highlighted. In insert and pencil mode the
-highlighted digit stays the one you entered the mode with, however you move,
-until you go back to normal mode.
+the digit under the cursor are highlighted. On an empty cell the last
+highlighted digit stays, so you can see where it fits while you fill in.
 
 ## Look
 
