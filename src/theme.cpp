@@ -90,6 +90,18 @@ int nearest_xterm(Rgb c) {
 
 int pair_id(int fg, int bg) { return 1 + fg * BgCount + bg; }
 
+// ncurses 6.1 added int color numbers, which direct-color (0xRRGGBB) needs.
+// Older ones, such as the 6.0 in the macOS SDK, take shorts only.
+#if defined(NCURSES_VERSION_PATCH) && NCURSES_VERSION_PATCH >= 20170401
+constexpr bool kExtendedColors = true;
+void set_pair(int pair, int fg, int bg) { init_extended_pair(pair, fg, bg); }
+#else
+constexpr bool kExtendedColors = false;
+void set_pair(int pair, int fg, int bg) {
+    init_pair(static_cast<short>(pair), static_cast<short>(fg), static_cast<short>(bg));
+}
+#endif
+
 // The color to draw foreground fg with over background bg.
 Rgb fg_rgb(int fg, int bg) {
     if (fg != Note) return kFgRgb[fg];
@@ -110,7 +122,7 @@ void init() {
     const bool force256 = force && std::strcmp(force, "256") == 0;
 
     enum { Direct, Redefine, Nearest, Basic } mode;
-    if (COLORS >= 0x1000000 && !force256)
+    if (COLORS >= 0x1000000 && kExtendedColors && !force256)
         mode = Direct;  // color numbers are 0xRRGGBB
     else if (COLORS >= 256 && can_change_color() && !force256)
         mode = Redefine;  // palette slots 16.. are set to the exact colors
@@ -152,7 +164,7 @@ void init() {
             const Rgb plain = kFgRgb[f];
             const bool adjusted = want.r != plain.r || want.g != plain.g || want.b != plain.b;
             const int fg = adjusted && mode != Basic ? resolve(want) : base_fg[f];
-            init_extended_pair(pair_id(f, b), fg, bg[b]);
+            set_pair(pair_id(f, b), fg, bg[b]);
         }
     }
 }

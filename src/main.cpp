@@ -10,6 +10,9 @@
 #include <iterator>
 #include <string>
 
+// Last: it defines short macros such as `lines` and `columns`.
+#include <term.h>
+
 namespace {
 
 void usage() {
@@ -64,6 +67,13 @@ int main(int argc, char** argv) {
         }
         set_term(screen);
     }
+#if defined(NCURSES_VERSION_PATCH) && NCURSES_VERSION_PATCH < 20170401
+    // Old ncurses (macOS ships 5.7) sends only one byte of a multi-byte
+    // character to the terminal's "repeat last character" sequence, so a run
+    // of box-drawing characters comes out as the character before it,
+    // repeated. Without the capability, runs are written out in full.
+    repeat_char = nullptr;
+#endif
     cbreak();
     noecho();
     keypad(stdscr, TRUE);

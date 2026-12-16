@@ -1,6 +1,8 @@
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic
-LDLIBS   := $(shell pkg-config --libs ncursesw 2>/dev/null || echo -lncursesw)
+# macOS has no libncursesw: its libncurses already handles wide characters.
+NCURSES_FALLBACK := $(if $(filter Darwin,$(shell uname -s)),-lncurses,-lncursesw)
+LDLIBS   := $(shell pkg-config --libs ncursesw 2>/dev/null || echo $(NCURSES_FALLBACK))
 
 SRC := $(wildcard src/*.cpp)
 OBJ := $(SRC:src/%.cpp=build/%.o)
